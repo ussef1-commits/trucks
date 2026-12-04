@@ -405,7 +405,6 @@ fieldset .fs input[type=date]{width:100%}
           <input id="q" type="search" placeholder="ابحث بالشاسيه أو المشتري أو الشركة البائعة أو الوصف" autocomplete="off">
         </div>
         <button class="btn" id="impBtn" type="button">استيراد</button>
-        <button class="btn" id="phBakBtn" type="button">نسخة الصور</button>
         <input type="file" id="impFile" accept=".json,application/json" hidden>
         <button class="btn primary" id="addBtn" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -704,6 +703,16 @@ fieldset .fs input[type=date]{width:100%}
     </div>
   </div>
 
+  <div class="ov" id="expModal" hidden>
+    <div class="md small" role="dialog" aria-modal="true" aria-labelledby="expTitle">
+      <div class="mh"><h2 id="expTitle">اختار نوع التصدير</h2><button class="x" id="expClose" type="button" aria-label="إغلاق">×</button></div>
+      <p class="dim" id="expNote" style="margin:0"></p>
+      <div style="display:grid;gap:10px;margin-top:12px">
+        <button class="btn primary" id="expXlsx" type="button">تصدير إكسيل</button>
+        <button class="btn" id="expPhotos" type="button">تحميل الصور (ZIP)</button>
+      </div>
+    </div>
+  </div>
   <div class="ov" id="mathModal" hidden>
     <form class="md small" id="mathForm" role="dialog" aria-modal="true" aria-labelledby="mathTitle" autocomplete="off">
       <div class="mh">
@@ -880,7 +889,7 @@ let editingId=null, readOnlyForm=false, pending={}, mathAns=0, mathAction=null, 
 const form = {vtype:'car', transport:false, acid:false, ship:false};
 let viewRows = [];
 
-const unlock=()=>{ if(['modal','mathModal','logModal','entModal'].every(id=>$(id).hidden)) document.documentElement.style.overflow=''; };
+const unlock=()=>{ if(['modal','mathModal','logModal','entModal','expModal'].every(id=>$(id).hidden)) document.documentElement.style.overflow=''; };
 const toast = t => { const el=$('toast'); el.textContent=t; el.hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>{el.hidden=true},3400); };
 const canEditRow = r => !!me;
 
@@ -1457,15 +1466,19 @@ async function exportXlsx(){
 
 /* ---------- photo backup: one ZIP, a folder per vehicle ---------- */
 let bakBusy=false;
-$('phBakBtn').addEventListener('click',()=>{
-  if(bakBusy){ toast('النسخة شغالة دلوقتي، استنى تخلص.'); return; }
+function openExpChoice(){
   const n=rows.filter(r=>(r.photoCount||0)>0).length;
-  if(!n){ toast('مفيش عربيات عليها صور.'); return; }
-  askMath({title:'نسخة احتياطية للصور',note:'هتتحمّل صور '+n+' مركبة في ملف ZIP واحد. سيب الصفحة مفتوحة لحد ما تخلص، وماتعملهاش أكتر من مرتين في اليوم.',btn:'ابدأ'},backupPhotos);
-});
+  $('expNote').textContent='إكسيل: '+viewRows.length+' مركبة (المعروضة حاليًا). الصور: '+n+' مركبة عليها صور، في ملف ZIP واحد.';
+  $('expPhotos').disabled=!n; $('expModal').hidden=false; document.documentElement.style.overflow='hidden';
+}
+function closeExp(){ $('expModal').hidden=true; unlock(); }
+$('expClose').addEventListener('click',closeExp);
+$('expModal').addEventListener('pointerdown',e=>{ if(e.target===$('expModal')) closeExp(); });
+$('expXlsx').addEventListener('click',()=>{ closeExp(); if(!viewRows.length){ toast('مفيش صفوف معروضة تتصدّر.'); return; } exportXlsx(); });
+$('expPhotos').addEventListener('click',()=>{ closeExp(); if(bakBusy){ toast('النسخة شغالة دلوقتي، استنى تخلص.'); return; } backupPhotos(); });
 async function backupPhotos(){
   if(typeof JSZip==='undefined'){ toast('مكتبة الضغط ما اتحمّلتش. حدّث الصفحة وجرّب تاني.'); return; }
-  bakBusy=true; $('phBakBtn').disabled=true;
+  bakBusy=true;
   const list=rows.filter(r=>(r.photoCount||0)>0).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   const zip=new JSZip(), LBL={license:'رخصة',vehicle:'مركبة',policy:'بوليصة',other:'أخرى'};
   const clean=t=>String(t||'').replace(/[\\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,60);
@@ -1495,7 +1508,7 @@ async function backupPhotos(){
     saveBlob(blob,'صور-العربيات-'+dstr(Date.now())+'.zip');
     toast('اتحمّلت '+total+' صورة'+(failed.length?' (فشل '+failed.length+' مركبة، جرّب تاني)':'')+'.');
   }catch(ex){ console.error(ex); toast('حصلت مشكلة. جرّب تاني وإنت على واي فاي ولو ممكن من الكمبيوتر.'); }
-  finally{ bakBusy=false; $('phBakBtn').disabled=false; }
+  finally{ bakBusy=false; }
 }
 
 /* ---------- one-time import from a JSON file ---------- */
@@ -1671,7 +1684,7 @@ $('tabbar').addEventListener('click',e=>{
   const b=e.target.closest('.tb'); if(!b) return;
   const a=b.getAttribute('data-act');
   if(a==='log') $('logBtn').click();
-  else if(a==='export'){ if(view==='acc') askExportAcc(); else $('fab').click(); }
+  else if(a==='export'){ if(view==='acc') askExportAcc(); else askMath({title:'تأكيد قبل التصدير',note:'بعد الحل هتختار: إكسيل ولا صور.',btn:'متابعة'},openExpChoice); }
   else setView(b.getAttribute('data-view'));
 });
 $('accQ').addEventListener('input',renderAcc);
