@@ -16,6 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Reem+Kufi:wght@500;700&family=Tajawal:wght@400;500;700&display=swap">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 
 /* Layout: petrol trailer-panel header (corrugated ribs) over an amber road-line divider, a joined stat strip, then a sheet-style table; export lives on a floating key at the bottom edge. */
@@ -404,6 +405,7 @@ fieldset .fs input[type=date]{width:100%}
           <input id="q" type="search" placeholder="ابحث بالشاسيه أو المشتري أو الشركة البائعة أو الوصف" autocomplete="off">
         </div>
         <button class="btn" id="impBtn" type="button">استيراد</button>
+        <button class="btn" id="phBakBtn" type="button">نسخة الصور</button>
         <input type="file" id="impFile" accept=".json,application/json" hidden>
         <button class="btn primary" id="addBtn" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -1452,14 +1454,59 @@ async function exportXlsx(){
   }catch(ex){ console.error(ex); toast('ما قدرناش نطلّع الملف.'); }
 }
 
+
+/* ---------- photo backup: one ZIP, a folder per vehicle ---------- */
+let bakBusy=false;
+$('phBakBtn').addEventListener('click',()=>{
+  if(bakBusy){ toast('النسخة شغالة دلوقتي، استنى تخلص.'); return; }
+  const n=rows.filter(r=>(r.photoCount||0)>0).length;
+  if(!n){ toast('مفيش عربيات عليها صور.'); return; }
+  askMath({title:'نسخة احتياطية للصور',note:'هتتحمّل صور '+n+' مركبة في ملف ZIP واحد. سيب الصفحة مفتوحة لحد ما تخلص، وماتعملهاش أكتر من مرتين في اليوم.',btn:'ابدأ'},backupPhotos);
+});
+async function backupPhotos(){
+  if(typeof JSZip==='undefined'){ toast('مكتبة الضغط ما اتحمّلتش. حدّث الصفحة وجرّب تاني.'); return; }
+  bakBusy=true; $('phBakBtn').disabled=true;
+  const list=rows.filter(r=>(r.photoCount||0)>0).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+  const zip=new JSZip(), LBL={license:'رخصة',vehicle:'مركبة',policy:'بوليصة',other:'أخرى'};
+  const clean=t=>String(t||'').replace(/[\\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,60);
+  const used={}; let done=0, total=0, failed=[]; const csv=['\ufeffالفولدر,الشاسيه,الوصف,المشتري,الملف'];
+  const q=s=>'"'+String(s||'').replace(/"/g,'""')+'"';
+  try{
+    for(const r of list){
+      toast('بنحمّل الصور… '+(++done)+' من '+list.length);
+      try{
+        const s=await getDocs(collection(db,'trucks',r.id,'photos'));
+        const ps=s.docs.map(d=>d.data()).filter(d=>d&&typeof d.data==='string'&&d.data.indexOf(',')>0).sort((a,b)=>(a.at||0)-(b.at||0));
+        let base=clean(r.chassis)||clean((r.description||'')+' '+(r.buyer||''))||('مركبة-'+r.id.slice(0,6));
+        if(used[base]) base+=' ('+r.id.slice(0,4)+')'; used[base]=1;
+        const cnt={};
+        ps.forEach(p=>{
+          const sl=slotOf(p); cnt[sl]=(cnt[sl]||0)+1;
+          const fn=LBL[sl]+'-'+cnt[sl]+'.jpg';
+          zip.file(base+'/'+fn,p.data.split(',')[1],{base64:true});
+          csv.push([q(base),q(r.chassis),q(r.description),q(r.buyer),q(fn)].join(',')); total++;
+        });
+      }catch(e){ failed.push(r.chassis||r.description||r.id); }
+    }
+    if(!total){ toast('ما لقيتش صور أحمّلها.'); return; }
+    zip.file('قائمة-الصور.csv',csv.join('\r\n'));
+    toast('بنجهّز الملف…');
+    const blob=await zip.generateAsync({type:'blob',compression:'STORE'});
+    saveBlob(blob,'صور-العربيات-'+dstr(Date.now())+'.zip');
+    toast('اتحمّلت '+total+' صورة'+(failed.length?' (فشل '+failed.length+' مركبة، جرّب تاني)':'')+'.');
+  }catch(ex){ console.error(ex); toast('حصلت مشكلة. جرّب تاني وإنت على واي فاي ولو ممكن من الكمبيوتر.'); }
+  finally{ bakBusy=false; $('phBakBtn').disabled=false; }
+}
+
 /* ---------- one-time import from a JSON file ---------- */
 $('impBtn').addEventListener('click',()=>askMath({title:'استيراد بيانات',note:'بعد الحل اختار ملف البيانات (JSON).',btn:'اختيار الملف'},()=>$('impFile').click()));
 $('impFile').addEventListener('change',async function(){
   const f=this.files&&this.files[0]; this.value=''; if(!f) return;
   let arr;
   try{ arr=JSON.parse(await f.text()); if(!Array.isArray(arr)) throw 0; }catch(e){ toast('الملف مش مظبوط.'); return; }
-  const have={}; rows.forEach(r=>{ have[norm(r.chassis)]=1; });
-  const fresh=arr.filter(o=>o&&(o.chassis||o.description)&&!(o.chassis&&have[norm(o.chassis)]));
+  const keyOf=o=>o.chassis ? 'c:'+norm(o.chassis) : 'd:'+norm(o.description)+'|'+norm(o.buyer);
+  const have={}; rows.forEach(r=>{ have[keyOf(r)]=1; });
+  const fresh=arr.filter(o=>o&&(o.chassis||o.description)&&!have[keyOf(o)]);
   if(!fresh.length){ toast('كل البيانات دي موجودة بالفعل.'); return; }
   const dup=arr.length-fresh.length;
   askMath({title:'تأكيد الاستيراد',note:'هيتضاف '+fresh.length+' مركبة'+(dup?' (و'+dup+' موجودة قبل كده هتتخطى)':'')+'.',btn:'استيراد'},async()=>{
