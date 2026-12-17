@@ -142,6 +142,17 @@ td.wrapc{white-space:normal;min-width:200px;max-width:280px}
 .chip.no{color:var(--muted);border-color:var(--line)}
 .chip.no::before{background:transparent;border:1.5px solid currentColor}
 button.chip{cursor:pointer}
+.chip.pay{padding:1px 9px;font-size:12px;margin-inline-start:7px;vertical-align:middle}
+.chip.pay.no{color:#8a5a00;background:#fbebc0;border-color:transparent}
+.pd{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:13.5px;color:var(--muted);cursor:pointer}
+.pd input{width:18px;height:18px;margin:0;accent-color:var(--good)}
+.vcard .vchips.pay{flex-wrap:wrap}
+.vcard .vchips.pay .chip{flex:1 1 44%}
+.vcard .vchips.pay .chip.no{background:#fbebc0;color:#8a5a00}
+.stat.unpaid b{color:#8a5a00}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .chip.pay.no,:root:not([data-theme="light"]) .vcard .vchips.pay .chip.no{background:#3d3210;color:#f0c75a} :root:not([data-theme="light"]) .stat.unpaid b{color:#f0c75a}}
+:root[data-theme="dark"] .chip.pay.no,:root[data-theme="dark"] .vcard .vchips.pay .chip.no{background:#3d3210;color:#f0c75a}
+:root[data-theme="dark"] .stat.unpaid b{color:#f0c75a}
 button.chip:hover{filter:brightness(.96)}
 .chip.busy{opacity:.5;pointer-events:none}
 .by{display:inline-flex;align-items:center;gap:8px}
@@ -225,7 +236,7 @@ img{max-width:100%}
 html{background:var(--bg)}
 body{margin:0;padding-block:env(safe-area-inset-top,0px) env(safe-area-inset-bottom,0px)}
 .brand p{display:none}
-.stats{grid-template-columns:repeat(5,1fr)}
+.stats{grid-template-columns:repeat(6,1fr)}
 .stat.profit b.pos{color:var(--good)} .stat.profit b.neg{color:var(--bad)}
 .flts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .flt{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 14px;cursor:pointer;font:500 14px var(--font-body);display:inline-flex;gap:8px;align-items:center}
@@ -432,6 +443,8 @@ fieldset .fs input[type=date]{width:100%}
               <option value="">الكل</option><option value="yes">تم الأسيد</option><option value="no">الأسيد لسه</option></select></label>
             <label>الشحن<select id="af_sh">
               <option value="">الكل</option><option value="yes">اتشحنت</option><option value="no">لسه ما اتشحنتش</option></select></label>
+            <label>الدفع<select id="af_paid">
+              <option value="">الكل</option><option value="unpaid">فيه مبلغ لسه ما اتدفعش</option><option value="paid">كل المبالغ اتدفعت</option></select></label>
             <label>الصور<select id="af_photos">
               <option value="">الكل</option><option value="yes">فيها صور</option><option value="no">من غير صور</option></select></label>
             <label>التاريخ حسب<select id="af_dfield">
@@ -758,6 +771,9 @@ const nf = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const dstr = ms => ms ? new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }) : '';
 const VLABEL = { car: 'عربية', reefer: 'براد' };
 const vtypeOf = r => r && r.vehicleType === 'reefer' ? 'reefer' : 'car';
+const PAYS = [['buy', 'buyPrice', 'buyPaid', 'الشراء'], ['transport', 'transportPrice', 'transportPaid', 'النقل'], ['ship', 'shipPrice', 'shipPaid', 'الشحن'], ['extra', 'extraPrice', 'extraPaid', 'المصاريف الإضافية']];
+const unpaidOf = r => PAYS.filter(p => has(r[p[1]]) && Number(r[p[1]]) > 0 && !r[p[2]]);
+const unpaidSum = r => unpaidOf(r).reduce((a, p) => a + Number(r[p[1]]), 0);
 function calcRow(r) {
   let cost = 0, any = false;
   ['buyPrice', 'extraPrice', 'shipPrice', 'transportPrice'].forEach(p => { if (has(r[p])) { any = true; cost += Number(r[p]); } });
@@ -787,9 +803,13 @@ async function buildWorkbookBuffer(ExcelJS, list, nameOf) {
     { h: 'الشركة البائعة', w: 24, v: r => r.sellerName || '', a: 'right' },
     { h: 'هاتف الشركة', w: 18, v: r => r.sellerPhone || '', a: 'center', text: true },
     { h: 'سعر الشراء (€)', w: 16, v: num('buyPrice'), a: 'center', fmt: EUR },
+    { h: 'دفع الشراء', w: 12, v: r => has(r.buyPrice) ? (r.buyPaid ? 'تم' : 'لا') : '', a: 'center', status: true, warn: true },
     { h: 'مصاريف النقل (€)', w: 17, v: num('transportPrice'), a: 'center', fmt: EUR },
+    { h: 'دفع النقل', w: 12, v: r => has(r.transportPrice) ? (r.transportPaid ? 'تم' : 'لا') : '', a: 'center', status: true, warn: true },
     { h: 'سعر الشحن (€)', w: 16, v: num('shipPrice'), a: 'center', fmt: EUR },
+    { h: 'دفع الشحن', w: 12, v: r => has(r.shipPrice) ? (r.shipPaid ? 'تم' : 'لا') : '', a: 'center', status: true, warn: true },
     { h: 'مصاريف إضافية (€)', w: 18, v: num('extraPrice'), a: 'center', fmt: EUR },
+    { h: 'دفع الإضافي', w: 12, v: r => has(r.extraPrice) ? (r.extraPaid ? 'تم' : 'لا') : '', a: 'center', status: true, warn: true },
     { h: 'إجمالي التكلفة (€)', w: 19, v: (r, i, c) => c.any ? c.cost : null, a: 'center', fmt: EUR, key: 'cost' },
     { h: 'سعر البيع (€)', w: 16, v: num('salePrice'), a: 'center', fmt: EUR },
     { h: 'الربح (€)', w: 16, v: (r, i, c) => c.profit, a: 'center', fmt: EUR, key: 'profit' },
@@ -815,9 +835,10 @@ async function buildWorkbookBuffer(ExcelJS, list, nameOf) {
   ws.mergeCells(1, 1, 1, NC); const t = ws.getCell(1, 1); t.value = 'سجل العربيات';
   t.font = { name: FONT, size: 20, bold: true, color: { argb: 'FFFFFFFF' } }; t.fill = fill('1F4F60'); t.alignment = al('center'); ws.getRow(1).height = 38;
   const nCar = list.filter(r => vtypeOf(r) === 'car').length, nRf = list.length - nCar;
+  const sumUnpaid = list.reduce((a, r) => a + unpaidSum(r), 0), nUnpaid = list.filter(r => unpaidOf(r).length).length;
   const nT = list.filter(r => r.transportDone).length, nA = list.filter(r => r.acidDone).length, nS = list.filter(r => r.shipDone).length;
   ws.mergeCells(2, 1, 2, NC); const s = ws.getCell(2, 1);
-  s.value = 'تاريخ التصدير: ' + dstr(Date.now()) + '   •   عدد المركبات: ' + list.length + ' (عربيات ' + nCar + ' / برادات ' + nRf + ')   •   تم النقل: ' + nT + '   •   تم الأسيد: ' + nA + '   •   تم الشحن: ' + nS;
+  s.value = 'تاريخ التصدير: ' + dstr(Date.now()) + '   •   عدد المركبات: ' + list.length + ' (عربيات ' + nCar + ' / برادات ' + nRf + ')   •   تم النقل: ' + nT + '   •   تم الأسيد: ' + nA + '   •   تم الشحن: ' + nS + '   •   لسه ما اتدفعش: ' + nf(sumUnpaid) + ' € (' + nUnpaid + ' مركبة)';
   s.font = { name: FONT, size: 11, color: { argb: 'FF3E4A52' } }; s.fill = fill('E6EEF0'); s.alignment = al('center'); ws.getRow(2).height = 26; ws.getRow(3).height = 8;
 
   const hr = ws.getRow(HEAD); hr.height = 30;
@@ -832,7 +853,7 @@ async function buildWorkbookBuffer(ExcelJS, list, nameOf) {
       cell.font = { name: col.mono ? 'Courier New' : FONT, size: 11, bold: !!col.mono, color: { argb: 'FF1B2328' } };
       cell.fill = fill(zebra); cell.border = border; cell.alignment = al(col.a);
       if (col.fmt) cell.numFmt = col.fmt; if (col.text) cell.numFmt = '@';
-      if (col.status) { const ok = cell.value === 'تم'; cell.fill = fill(ok ? 'DDF0E5' : 'F1F2F0'); cell.font = { name: FONT, size: 11, bold: ok, color: { argb: ok ? 'FF1D7449' : 'FF8A949B' } }; }
+      if (col.status && cell.value !== '') { const ok = cell.value === 'تم', bad = col.warn && !ok; cell.fill = fill(ok ? 'DDF0E5' : bad ? 'FBEBC0' : 'F1F2F0'); cell.font = { name: FONT, size: 11, bold: ok || bad, color: { argb: ok ? 'FF1D7449' : bad ? 'FF8A5A00' : 'FF8A949B' } }; }
       if (col.key === 'profit' && c.profit != null) cell.font = { name: FONT, size: 11, bold: true, color: { argb: c.profit >= 0 ? 'FF1D7449' : 'FFA63D2F' } };
     });
     row.height = Math.max(22, Math.min(60, Math.ceil(Math.max((r.description || '').length, (r.notes || '').length) / 32) * 16 + 8));
@@ -850,7 +871,7 @@ async function buildWorkbookBuffer(ExcelJS, list, nameOf) {
     ws.autoFilter = { from: { row: HEAD, column: 1 }, to: { row: last, column: NC } };
   }
   const buf = await wb.xlsx.writeBuffer();
-  return { buf, sumCost, sumProfit, nT, nA, nS, nCar, nRf };
+  return { buf, sumCost, sumProfit, sumUnpaid, nUnpaid, nT, nA, nS, nCar, nRf };
 }
 
 
@@ -974,14 +995,15 @@ function renderStats(){
   let pr=0, n=0; rows.forEach(r=>{ const p=calcRow(r).profit; if(p!=null){ pr+=p; n++; } });
   const cell=(l,v,small)=>'<div class="stat"><b>'+v+'</b><span>'+l+'</span>'+(small?'<small>'+small+'</small>':'')+'</div>';
   $('stats').innerHTML = cell('إجمالي المركبات',t,'عربيات '+nCar+' • برادات '+nRf)+cell('تم النقل',a,'من '+t)+cell('تم الأسيد',c,'من '+t)+cell('تم الشحن',s,'من '+t)
+    + (()=>{ let u=0,n=0; rows.forEach(r=>{ const x=unpaidSum(r); if(x>0){ u+=x; n++; } }); return '<div class="stat unpaid"><b>'+(u?'<bdi>'+fmtNum(u)+'</bdi> €':'0')+'</b><span>لسه ما اتدفعش</span><small>'+n+' مركبة</small></div>'; })()
     + '<div class="stat profit"><b class="'+(n?(pr>=0?'pos':'neg'):'')+'">'+(n?'<bdi>'+(pr>0?'+':'')+fmtNum(pr)+'</bdi> €':'—')+'</b><span>إجمالي الربح</span></div>';
 }
 const VF = [['all','كل المركبات'],['car','عربيات'],['reefer','برادات']];
 const FLTS = [['all','كل الحالات',()=>true],['noT','لسه ما اتنقلتش',r=>!r.transportDone],['noA','الأسيد لسه',r=>!r.acidDone],['noS','لسه ما اتشحنتش',r=>!r.shipDone]];
 const vfOk = r => vf==='all' || vtypeOf(r)===vf;
-const AF_IDS=['make','buyer','seller','shipper','profit','sold','arrived','tr','ac','sh','photos','dfield','from','to'];
+const AF_IDS=['make','buyer','seller','shipper','profit','sold','arrived','tr','ac','sh','paid','photos','dfield','from','to'];
 const afGet=()=>{ const o={}; AF_IDS.forEach(k=>{ o[k]=$('af_'+k).value; }); return o; };
-function afActive(a){ return ['make','buyer','seller','shipper','profit','sold','arrived','tr','ac','sh','photos'].filter(k=>a[k]).length + ((a.from||a.to)?1:0); }
+function afActive(a){ return ['make','buyer','seller','shipper','profit','sold','arrived','tr','ac','sh','paid','photos'].filter(k=>a[k]).length + ((a.from||a.to)?1:0); }
 function afOk(r,a){
   if(a.make && norm(r.make)!==norm(a.make)) return false;
   if(a.buyer && norm(r.buyer)!==norm(a.buyer)) return false;
@@ -993,6 +1015,8 @@ function afOk(r,a){
   if(a.tr==='yes'&&!r.transportDone) return false; if(a.tr==='no'&&r.transportDone) return false;
   if(a.ac==='yes'&&!r.acidDone) return false; if(a.ac==='no'&&r.acidDone) return false;
   if(a.sh==='yes'&&!r.shipDone) return false; if(a.sh==='no'&&r.shipDone) return false;
+  if(a.paid==='unpaid'&&!unpaidOf(r).length) return false;
+  if(a.paid==='paid'&&!(PAYS.some(p=>has(r[p[1]])&&Number(r[p[1]])>0)&&!unpaidOf(r).length)) return false;
   if(a.photos==='yes'&&!r.photoCount) return false; if(a.photos==='no'&&r.photoCount) return false;
   if(a.from||a.to){ const v=r[a.dfield]; if(!v) return false; if(a.from&&v<a.from) return false; if(a.to&&v>a.to) return false; }
   return true;
@@ -1040,6 +1064,16 @@ function chip(r,f){
   const on=!!r[f], cls='chip '+(on?'ok':'no');
   return '<button type="button" class="'+cls+(pending[r.id]?' busy':'')+'" data-toggle="'+f+'" data-id="'+esc(r.id)+'" aria-pressed="'+on+'">'+(on?'تم':'لا')+'</button>';
 }
+function pchip(r,pf,kf){
+  if(!has(r[pf])||!(Number(r[pf])>0)) return '';
+  const on=!!r[kf];
+  return '<button type="button" class="chip pay '+(on?'ok':'no')+(pending[r.id]?' busy':'')+'" data-toggle="'+kf+'" data-id="'+esc(r.id)+'" aria-pressed="'+on+'">'+(on?'دُفع':'لسه')+'</button>';
+}
+function vpay(r){
+  const x=PAYS.filter(p=>has(r[p[1]])&&Number(r[p[1]])>0); if(!x.length) return '';
+  return '<div class="vchips pay">'+x.map(p=>{ const on=!!r[p[2]];
+    return '<button type="button" class="chip '+(on?'ok':'no')+(pending[r.id]?' busy':'')+'" data-toggle="'+p[2]+'" data-id="'+esc(r.id)+'" aria-pressed="'+on+'"><small>'+p[3]+' • '+fmtNum(r[p[1]])+' €</small>'+(on?'دُفع':'لسه ما اتدفعش')+'</button>'; }).join('')+'</div>';
+}
 function userCell(k){ return (!k||!USERS[k]) ? DASH : '<span class="by"><span class="avatar">'+esc(initOf(k))+'</span>'+esc(USERS[k].name)+'</span>'; }
 function vchip(r,f,label){
   const on=!!r[f];
@@ -1055,6 +1089,7 @@ function cardHtml(r,rank){
     +'<div class="vmoney"><div><small>سعر البيع</small><b>'+(has(r.salePrice)?fmtNum(r.salePrice)+' €':'—')+'</b></div>'
     +'<div><small>الربح</small><b class="'+(c.profit==null?'':(c.profit>=0?'pos':'neg'))+'">'+ps+'</b></div>'
     +'<div><small>التكلفة</small><b>'+(c.any?fmtNum(c.cost)+' €':'—')+'</b></div></div>'
+    +vpay(r)
     +'<div class="vchips">'+vchip(r,'transportDone','النقل')+vchip(r,'acidDone','الأسيد')+vchip(r,'shipDone','الشحن')+'</div>'
     +'<div class="vacts"><button type="button" class="mini" data-act="edit" data-id="'+i+'">تعديل</button><button type="button" class="mini del" data-act="del" data-id="'+i+'">مسح</button></div></div>';
 }
@@ -1089,10 +1124,10 @@ function renderTable(){
       +'<td class="mono">'+(r.buyerPhone?'<bdi>'+esc(r.buyerPhone)+'</bdi>':DASH)+'</td>'
       +'<td>'+(r.sellerName?esc(r.sellerName):DASH)+'</td>'
       +'<td class="mono">'+(r.sellerPhone?'<bdi>'+esc(r.sellerPhone)+'</bdi>':DASH)+'</td>'
-      +'<td class="mono">'+money(r.buyPrice)+'</td>'
-      +'<td class="mono">'+money(r.transportPrice)+'</td>'
-      +'<td class="mono">'+money(r.shipPrice)+'</td>'
-      +'<td class="mono">'+money(r.extraPrice)+'</td>'
+      +'<td class="mono">'+money(r.buyPrice)+pchip(r,'buyPrice','buyPaid')+'</td>'
+      +'<td class="mono">'+money(r.transportPrice)+pchip(r,'transportPrice','transportPaid')+'</td>'
+      +'<td class="mono">'+money(r.shipPrice)+pchip(r,'shipPrice','shipPaid')+'</td>'
+      +'<td class="mono">'+money(r.extraPrice)+pchip(r,'extraPrice','extraPaid')+'</td>'
       +'<td class="mono">'+(c.any?'<span class="pf">'+money(c.cost)+'</span>':DASH)+'</td>'
       +'<td class="mono">'+money(r.salePrice)+'</td>'
       +'<td>'+pfCell(c.profit)+'</td>'
@@ -1207,7 +1242,7 @@ $('fSeller').addEventListener('input',()=>{
 
 /* ---------- form widgets ---------- */
 $('moneyBox').innerHTML = MONEY.map(([k,l])=>
-  '<div class="f"><label for="f_'+k+'">'+l+' (€)</label><input id="f_'+k+'" class="mono" dir="ltr" inputmode="decimal" placeholder="0"></div>').join('');
+  '<div class="f"><label for="f_'+k+'">'+l+' (€)</label><input id="f_'+k+'" class="mono" dir="ltr" inputmode="decimal" placeholder="0">'+(PAYS.some(p=>p[0]===k)?'<label class="pd"><input type="checkbox" id="p_'+k+'"> تم الدفع</label>':'')+'</div>').join('');
 $('dateBox').innerHTML = DATES.map(([k,l])=>
   '<div class="f"><label for="d_'+k+'">'+l+'</label><input id="d_'+k+'" type="date" dir="ltr"></div>').join('');
 MONEY.forEach(([k])=>$('f_'+k).addEventListener('input',updateCalc));
@@ -1320,6 +1355,7 @@ $('lbox').addEventListener('click',()=>{ $('lbox').hidden=true; });
 const LABEL={vehicleType:'المركبة',chassis:'الشاسيه',make:'النوع',description:'الوصف',color:'اللون',buyer:'المشتري',buyerPhone:'رقم المشتري',sellerName:'الشركة البائعة',sellerPhone:'هاتف الشركة',
   buyPrice:'سعر الشراء',transportPrice:'مصاريف النقل',shipPrice:'سعر الشحن',extraPrice:'مصاريف إضافية',salePrice:'سعر البيع',
   purchaseDate:'تاريخ الشراء',saleDate:'تاريخ البيع',transportDate:'تاريخ النقل',shipDate:'تاريخ الشحن',arrivalDate:'تاريخ الوصول',
+  buyPaid:'دفع الشراء',transportPaid:'دفع النقل',shipPaid:'دفع الشحن',extraPaid:'دفع المصاريف الإضافية',
   transportDone:'النقل',acidDone:'الأسيد',shipNo:'رقم الشحن',shipperName:'اسم الشاحن',shipDone:'تم الشحن',notes:'الملاحظات'};
 
 function openModal(id, edit){
@@ -1331,6 +1367,7 @@ function openModal(id, edit){
   form.vtype = r ? vtypeOf(r) : (vf==='reefer'?'reefer':'car');
   form.transport=!!(r&&r.transportDone); form.acid=!!(r&&r.acidDone); form.ship=!!(r&&r.shipDone);
   MONEY.forEach(([k])=>{ $('f_'+k).value = r&&has(r[k+'Price']) ? String(r[k+'Price']) : ''; });
+  PAYS.forEach(p=>{ $('p_'+p[0]).checked=!!(r&&r[p[2]]); });
   DATES.forEach(([k])=>{ $('d_'+k).value = r&&r[k+'Date'] ? r[k+'Date'] : ''; });
   $('mTitle').textContent = r ? (readOnlyForm?'تفاصيل المركبة':'تعديل البيانات') : 'تسجيل جديد';
   $('fChassis').value=r?r.chassis||'':''; $('fMakeIn').value=r?r.make||'':''; $('fDesc').value=r?r.description||'':'';
@@ -1385,6 +1422,7 @@ $('tform').addEventListener('submit', async e=>{
     if(m.bad){ err.textContent=l+' لازم يكون رقم.'; err.hidden=false; $('f_'+k).focus(); return; }
     data[k+'Price']=m.v;
   }
+  PAYS.forEach(p=>{ data[p[2]]=$('p_'+p[0]).checked; });
   DATES.forEach(([k])=>{ data[k+'Date']=$('d_'+k).value||''; });
   const empty = !data.chassis&&!data.make&&!data.description&&!data.color&&!data.buyer&&!data.buyerPhone&&!data.sellerName&&!data.sellerPhone&&!data.shipNo&&!data.shipperName&&!data.notes&&!data.transportDone&&!data.acidDone&&!data.shipDone
     &&MONEY.every(([k])=>data[k+'Price']==null)&&DATES.every(([k])=>!data[k+'Date']);
@@ -1396,7 +1434,7 @@ $('tform').addEventListener('submit', async e=>{
       const show=(k,v)=>k==='vehicleType' ? VLABEL[v==='reefer'?'reefer':'car'] : typeof v==='boolean' ? (v?'تم':'لا') : (v===''||v==null?'فاضي':String(v).slice(0,40));
       const diffs=[]; Object.keys(LABEL).forEach(k=>{
         const a = k==='vehicleType' ? vtypeOf(old) : old[k], b=data[k];
-        const A=(a==null?'':a), B=(b==null?'':b);
+        const A=(a==null?(typeof b==='boolean'?false:''):a), B=(b==null?'':b);
         if(String(A)===String(B)) return;
         diffs.push(LABEL[k]+': '+show(k,a===undefined&&typeof b==='boolean'?false:a)+' ← '+show(k,b));
       });
