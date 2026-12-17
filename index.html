@@ -354,6 +354,21 @@ fieldset .fs input[type=date]{width:100%}
 .acclock .lkerr{color:var(--neg);font-size:13.5px;margin:0 0 10px}
 .lkrow{display:flex;gap:8px;justify-content:center}
 .lkbtns{display:flex;gap:8px;margin:-4px 0 12px}
+.stat.unpaid b,.stat.profit b{font-size:23px}
+@media (max-width:760px){
+  .stats{grid-template-columns:repeat(3,1fr);margin-block:12px;border-radius:12px}
+  .stat{padding:9px 10px;border-inline-start:1px solid var(--line);border-top:1px solid var(--line);min-width:0}
+  .stat:nth-child(5){grid-column:auto}
+  .stat:nth-child(-n+3){border-top:0}
+  .stat:nth-child(n+4){border-top:1px solid var(--line)}
+  .stat:not(:nth-child(3n+1)){border-inline-start:1px solid var(--line)}
+  .stat:nth-child(3n+1){border-inline-start:0}
+  .stat b{font-size:17px;line-height:1.25;overflow-wrap:anywhere}
+  .stat span{font-size:12px;display:block}
+  .stat small{display:none;margin:0}
+  .stat.unpaid small{display:block;font-size:11px}
+  .stat.unpaid b,.stat.profit b{font-size:15px}
+}
 </style>
 </head>
 <body>
