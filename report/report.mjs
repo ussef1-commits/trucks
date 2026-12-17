@@ -17,6 +17,9 @@ const nf = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const dstr = ms => ms ? new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }) : '';
 const VLABEL = { car: 'عربية', reefer: 'براد' };
 const vtypeOf = r => r && r.vehicleType === 'reefer' ? 'reefer' : 'car';
+const PAYS = [['buy', 'buyPrice', 'buyPaid', 'الشراء'], ['transport', 'transportPrice', 'transportPaid', 'النقل'], ['ship', 'shipPrice', 'shipPaid', 'الشحن'], ['extra', 'extraPrice', 'extraPaid', 'المصاريف الإضافية']];
+const unpaidOf = r => PAYS.filter(p => has(r[p[1]]) && Number(r[p[1]]) > 0 && !r[p[2]]);
+const unpaidSum = r => unpaidOf(r).reduce((a, p) => a + Number(r[p[1]]), 0);
 function calcRow(r) {
   let cost = 0, any = false;
   ['buyPrice', 'extraPrice', 'shipPrice', 'transportPrice'].forEach(p => { if (has(r[p])) { any = true; cost += Number(r[p]); } });
@@ -46,9 +49,13 @@ async function buildWorkbookBuffer(ExcelJS, list, nameOf) {
     { h: 'الشركة البائعة', w: 24, v: r => r.sellerName || '', a: 'right' },
     { h: 'هاتف الشركة', w: 18, v: r => r.sellerPhone || '', a: 'center', text: true },
     { h: 'سعر الشراء (€)', w: 16, v: num('buyPrice'), a: 'center', fmt: EUR },
+    { h: 'دفع الشراء', w: 12, v: r => has(r.buyPrice) ? (r.buyPaid ? 'تم' : 'لا') : '', a: 'center', status: true, warn: true },
     { h: 'مصاريف النقل (€)', w: 17, v: num('transportPrice'), a: 'center', fmt: EUR },
+    { h: 'دفع النقل', w: 12, v: r => has(r.transportPrice) ? (r.transportPaid ? 'تم' : 'لا') : '', a: 'center', status: true, warn: true },
     { h: 'سعر الشحن (€)', w: 16, v: num('shipPrice'), a: 'center', fmt: EUR },
+    { h: 'دفع الشحن', w: 12, v: r => has(r.shipPrice) ? (r.shipPaid ? 'تم' : 'لا') : '', a: 'center', status: true, warn: true },
     { h: 'مصاريف إضافية (€)', w: 18, v: num('extraPrice'), a: 'center', fmt: EUR },
+    { h: 'دفع الإضافي', w: 12, v: r => has(r.extraPrice) ? (r.extraPaid ? 'تم' : 'لا') : '', a: 'center', status: true, warn: true },
     { h: 'إجمالي التكلفة (€)', w: 19, v: (r, i, c) => c.any ? c.cost : null, a: 'center', fmt: EUR, key: 'cost' },
     { h: 'سعر البيع (€)', w: 16, v: num('salePrice'), a: 'center', fmt: EUR },
     { h: 'الربح (€)', w: 16, v: (r, i, c) => c.profit, a: 'center', fmt: EUR, key: 'profit' },
@@ -74,9 +81,10 @@ async function buildWorkbookBuffer(ExcelJS, list, nameOf) {
   ws.mergeCells(1, 1, 1, NC); const t = ws.getCell(1, 1); t.value = 'سجل العربيات';
   t.font = { name: FONT, size: 20, bold: true, color: { argb: 'FFFFFFFF' } }; t.fill = fill('1F4F60'); t.alignment = al('center'); ws.getRow(1).height = 38;
   const nCar = list.filter(r => vtypeOf(r) === 'car').length, nRf = list.length - nCar;
+  const sumUnpaid = list.reduce((a, r) => a + unpaidSum(r), 0), nUnpaid = list.filter(r => unpaidOf(r).length).length;
   const nT = list.filter(r => r.transportDone).length, nA = list.filter(r => r.acidDone).length, nS = list.filter(r => r.shipDone).length;
   ws.mergeCells(2, 1, 2, NC); const s = ws.getCell(2, 1);
-  s.value = 'تاريخ التصدير: ' + dstr(Date.now()) + '   •   عدد المركبات: ' + list.length + ' (عربيات ' + nCar + ' / برادات ' + nRf + ')   •   تم النقل: ' + nT + '   •   تم الأسيد: ' + nA + '   •   تم الشحن: ' + nS;
+  s.value = 'تاريخ التصدير: ' + dstr(Date.now()) + '   •   عدد المركبات: ' + list.length + ' (عربيات ' + nCar + ' / برادات ' + nRf + ')   •   تم النقل: ' + nT + '   •   تم الأسيد: ' + nA + '   •   تم الشحن: ' + nS + '   •   لسه ما اتدفعش: ' + nf(sumUnpaid) + ' € (' + nUnpaid + ' مركبة)';
   s.font = { name: FONT, size: 11, color: { argb: 'FF3E4A52' } }; s.fill = fill('E6EEF0'); s.alignment = al('center'); ws.getRow(2).height = 26; ws.getRow(3).height = 8;
 
   const hr = ws.getRow(HEAD); hr.height = 30;
@@ -91,7 +99,7 @@ async function buildWorkbookBuffer(ExcelJS, list, nameOf) {
       cell.font = { name: col.mono ? 'Courier New' : FONT, size: 11, bold: !!col.mono, color: { argb: 'FF1B2328' } };
       cell.fill = fill(zebra); cell.border = border; cell.alignment = al(col.a);
       if (col.fmt) cell.numFmt = col.fmt; if (col.text) cell.numFmt = '@';
-      if (col.status) { const ok = cell.value === 'تم'; cell.fill = fill(ok ? 'DDF0E5' : 'F1F2F0'); cell.font = { name: FONT, size: 11, bold: ok, color: { argb: ok ? 'FF1D7449' : 'FF8A949B' } }; }
+      if (col.status && cell.value !== '') { const ok = cell.value === 'تم', bad = col.warn && !ok; cell.fill = fill(ok ? 'DDF0E5' : bad ? 'FBEBC0' : 'F1F2F0'); cell.font = { name: FONT, size: 11, bold: ok || bad, color: { argb: ok ? 'FF1D7449' : bad ? 'FF8A5A00' : 'FF8A949B' } }; }
       if (col.key === 'profit' && c.profit != null) cell.font = { name: FONT, size: 11, bold: true, color: { argb: c.profit >= 0 ? 'FF1D7449' : 'FFA63D2F' } };
     });
     row.height = Math.max(22, Math.min(60, Math.ceil(Math.max((r.description || '').length, (r.notes || '').length) / 32) * 16 + 8));
@@ -109,7 +117,7 @@ async function buildWorkbookBuffer(ExcelJS, list, nameOf) {
     ws.autoFilter = { from: { row: HEAD, column: 1 }, to: { row: last, column: NC } };
   }
   const buf = await wb.xlsx.writeBuffer();
-  return { buf, sumCost, sumProfit, nT, nA, nS, nCar, nRf };
+  return { buf, sumCost, sumProfit, sumUnpaid, nUnpaid, nT, nA, nS, nCar, nRf };
 }
 
 
@@ -140,7 +148,7 @@ const mailer = nodemailer.createTransport({ service: 'gmail', auth: { user: proc
 await mailer.sendMail({
   from: `"سجل العربيات" <${process.env.SMTP_USER}>`, to,
   subject: `سجل العربيات - ${today}`,
-  text: `مرفق آخر نسخة من سجل العربيات والبرادات.\n\nإجمالي المركبات: ${list.length} (عربيات ${out.nCar} • برادات ${out.nRf})\nتم النقل: ${out.nT}\nتم الأسيد: ${out.nA}\nتم الشحن: ${out.nS}\nإجمالي الربح: ${nf(out.sumProfit)} €`,
+  text: `مرفق آخر نسخة من سجل العربيات والبرادات.\n\nإجمالي المركبات: ${list.length} (عربيات ${out.nCar} • برادات ${out.nRf})\nتم النقل: ${out.nT}\nتم الأسيد: ${out.nA}\nتم الشحن: ${out.nS}\nلسه ما اتدفعش: ${nf(out.sumUnpaid)} € (${out.nUnpaid} مركبة)\nإجمالي الربح: ${nf(out.sumProfit)} €`,
   attachments: [{ filename, content: buf, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }]
 });
 console.log('sent to', to.length, 'recipients,', list.length, 'rows');
